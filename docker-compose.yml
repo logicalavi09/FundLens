@@ -1,0 +1,66 @@
+# Production-like local stack: Postgres + pgvector, FundLens API, FundLens web UI.
+# For day-to-day development use scripts/run_local.sh instead (hot reload).
+#
+#   docker compose up --build
+#   Web: http://localhost:8080   API docs: http://localhost:8000/docs
+#
+# Before starting, copy backend/.env.example to backend/.env (or export the variables)
+# and set ADMIN_API_KEY and optionally GROQ_API_KEY / GROQ_MODEL.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: fundlens
+      POSTGRES_PASSWORD: fundlens
+      POSTGRES_DB: fundlens
+    ports:
+      - "5433:5432"
+    volumes:
+      - fundlens_pgdata:/var/lib/postgresql/data
+      - ./database/local_bootstrap.sql:/docker-entrypoint-initdb.d/01_local_bootstrap.sql:ro
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/02_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fundlens -d fundlens"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: INFO
+      ENABLE_DOCS: "true"
+      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      DATABASE_URL: postgresql+psycopg://fundlens:fundlens@db:5432/fundlens
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-me-local-admin-key}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      AI_PROVIDER: ${AI_PROVIDER:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-20}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ""
+        VITE_SUPABASE_URL: ${SUPABASE_URL:-}
+        VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  fundlens_pgdata:
